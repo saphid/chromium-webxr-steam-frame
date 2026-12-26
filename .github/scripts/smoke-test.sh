@@ -4,7 +4,7 @@ set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/test home"
-unset CHROMIUM_XR_HOME
+unset CHROMIUM_XR_HOME CHROMIUM_XR_JOBS
 
 out=$tmp/src/out/XR
 theme=$tmp/src/chrome/app/theme/chromium
@@ -64,6 +64,7 @@ exec /bin/sleep 10
 EOF
 cat > "$tmp/depot_tools/autoninja" <<'EOF'
 #!/bin/bash
+printf '%s\n' "$@" > "$CHROMIUM_XR_DIR/build.args"
 for ((i=0; i<100; i++)); do
   [[ -s "$CHROMIUM_XR_DIR/timer.pid" ]] && exit 0
   /bin/sleep 0.01
@@ -74,5 +75,20 @@ chmod +x "$tmp/depot_tools/"{sleep,autoninja}
 CHROMIUM_XR_DIR="$tmp" CHROMIUM_XR_STEPS=build "$build"
 if kill -0 "$(cat "$tmp/timer.pid")" 2>/dev/null; then
   echo "Disk guard timer still running after build" >&2
+  exit 1
+fi
+targets=(chrome chrome_sandbox chrome_crashpad_handler)
+printf '%s\n' -C out/XR "${targets[@]}" | diff -u - "$tmp/build.args"
+
+rm "$tmp/timer.pid"
+CHROMIUM_XR_DIR="$tmp" CHROMIUM_XR_STEPS=build CHROMIUM_XR_JOBS=2 BUILD_TIMEOUT=30 "$build"
+printf '%s\n' -C out/XR -j 2 "${targets[@]}" | diff -u - "$tmp/build.args"
+
+# Ninja treats zero as unlimited parallelism.
+rm "$tmp/build.args"
+rc=0
+CHROMIUM_XR_DIR="$tmp" CHROMIUM_XR_STEPS=build CHROMIUM_XR_JOBS=0 "$build" || rc=$?
+if [[ $rc != 2 || -e "$tmp/build.args" ]]; then
+  echo "Expected a zero job limit to be rejected before compilation" >&2
   exit 1
 fi
