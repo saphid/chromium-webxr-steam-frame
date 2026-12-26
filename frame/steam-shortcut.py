@@ -21,7 +21,7 @@ def target_ws():
 
 
 class WS:
-    """Just enough RFC 6455 for one CDP request/response on loopback."""
+    """Just enough RFC 6455 for sequential CDP requests on loopback."""
 
     def __init__(self, url):
         host_port, path = url[len('ws://'):].split('/', 1)
@@ -39,6 +39,7 @@ class WS:
             buf += chunk
         if b' 101 ' not in buf.split(b'\r\n', 1)[0]:
             sys.exit('websocket handshake failed')
+        self.request_id = 0
         self.rest = buf.split(b'\r\n\r\n', 1)[1]
 
     def _read(self, n):
@@ -72,22 +73,21 @@ class WS:
             if b0 & 0x80:
                 return msg.decode()
 
+    def evaluate(self, js):
+        self.request_id += 1
+        self.send(json.dumps({'id': self.request_id, 'method': 'Runtime.evaluate', 'params': {
+            'expression': js, 'awaitPromise': True, 'returnByValue': True}}))
+        while True:
+            r = json.loads(self.recv())
+            if r.get('id') == self.request_id:
+                break
+        res = r.get('result', {})
+        if 'exceptionDetails' in res:
+            sys.exit('JS error: ' + json.dumps(res['exceptionDetails'])[:500])
+        return res.get('result', {}).get('value')
 
-def evaluate(js):
-    ws = WS(target_ws())
-    ws.send(json.dumps({'id': 1, 'method': 'Runtime.evaluate', 'params': {
-        'expression': js, 'awaitPromise': True, 'returnByValue': True}}))
-    while True:
-        r = json.loads(ws.recv())
-        if r.get('id') == 1:
-            break
-    res = r.get('result', {})
-    if 'exceptionDetails' in res:
-        sys.exit('JS error: ' + json.dumps(res['exceptionDetails'])[:500])
-    return res.get('result', {}).get('value')
 
-
-def matching_ids(name, saved):
+def matching_ids(evaluate, name, saved):
     ids = evaluate(f'''appStore.allApps
         .filter(a => a.app_type === 1073741824 &&
                      (a.appid === {json.dumps(saved)} || a.display_name === {json.dumps(name)}))
@@ -105,9 +105,9 @@ def read_id(path):
         return None
 
 
-def ensure(name, exe, start_dir, icon, id_file):
+def ensure(evaluate, name, exe, start_dir, icon, id_file):
     saved = read_id(id_file)
-    found = matching_ids(name, saved)
+    found = matching_ids(evaluate, name, saved)
     # Match the saved app id first, so renaming the shortcut in Steam
     # doesn't make a rerun add a second one.
     if found:
@@ -133,11 +133,11 @@ def ensure(name, exe, start_dir, icon, id_file):
     print(appid)
 
 
-def remove(name, id_file):
+def remove(evaluate, name, id_file):
     saved = read_id(id_file)
     # The saved app id, plus any shortcut with the name (a lost id file, or one
     # added by hand).
-    found = matching_ids(name, saved)
+    found = matching_ids(evaluate, name, saved)
     for appid in found:
         evaluate(f'SteamClient.Apps.RemoveShortcut({appid})')
         print(f'removed Steam shortcut {appid}')
@@ -149,13 +149,15 @@ def remove(name, id_file):
 
 def main():
     if len(sys.argv) == 7 and sys.argv[1] == 'ensure':
-        action = lambda: ensure(*sys.argv[2:])
+        action = ensure
     elif len(sys.argv) == 4 and sys.argv[1] == 'remove':
-        action = lambda: remove(*sys.argv[2:])
+        action = remove
     else:
         sys.exit(__doc__)
     try:
-        action()
+        ws = WS(target_ws())
+        with ws.s:
+            action(ws.evaluate, *sys.argv[2:])
     except (OSError, ValueError, KeyError, EOFError) as e:
         sys.exit(f"Couldn't update the Steam shortcut ({type(e).__name__}: {e}). "
                  "Is the Steam client running?")
