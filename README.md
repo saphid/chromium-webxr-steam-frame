@@ -58,6 +58,19 @@ before you use it for anything other than VR sites.
   hours. No root access is needed. The first build took about 9.5 hours on
   a 6-core, 12-thread desktop CPU; rebuilds take minutes.
 
+## Check script changes
+
+Run the pull request checks from the repository root with Bash, ShellCheck,
+Python 3 and tar with xz support.
+
+```sh
+.github/scripts/check.sh
+```
+
+The checks lint the shell scripts, compile the Python helper and run the
+launcher against a stub browser in a temporary directory. They exercise
+packaging without downloading Chromium or starting Steam.
+
 ## Build
 
 On the Linux build machine:

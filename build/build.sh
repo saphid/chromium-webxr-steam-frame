@@ -32,7 +32,7 @@ mkdir -p "$W"
 # Absolute, so the paths below still work after the cd (e.g. CHROMIUM_XR_DIR=work).
 W=$(cd "$W" && pwd)
 cd "$W"
-stage() { echo "$(date -Is) $*" | tee -a "$W/stage"; }
+stage() { echo "$(date -Iseconds) $*" | tee -a "$W/stage"; }
 # Stops the build before the disk fills up.
 guard() {
   avail=$(df --output=avail -BG "$W" | tail -n 1 | tr -dc 0-9)
