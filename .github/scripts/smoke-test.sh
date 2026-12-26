@@ -16,6 +16,7 @@ for file in "${files[@]}"; do touch "$out/$file"; done
 cat > "$out/chrome" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$@"
+printf 'LD_PRELOAD=%s\n' "${LD_PRELOAD-}"
 EOF
 chmod +x "$out/chrome"
 
@@ -33,3 +34,22 @@ grep -Eq '^--enable-features=([^,]+,)*OpenXR(,|$)' "$tmp/args" || { echo "OpenXR
 for arg in "--user-data-dir=$HOME/.config/chromium-xr" "$url"; do
   grep -Fxq -- "$arg" "$tmp/args" || { echo "Missing browser argument: $arg" >&2; exit 1; }
 done
+
+# Set LD_PRELOAD after Bash starts so its loader doesn't try to load the fake overlay.
+(
+  export LD_PRELOAD='/steam/32/gameoverlayrenderer.so libm.so.6:/steam/64/gameoverlayrenderer.so'
+  source frame/chromium-xr
+) > "$tmp/steam-args"
+grep -Fxq 'LD_PRELOAD=libm.so.6' "$tmp/steam-args" || {
+  echo "Expected the launcher to remove both Steam overlays and keep libm.so.6" >&2
+  exit 1
+}
+
+# Repackage without optional GPU libraries, this time with a relative build directory.
+rm "$out/libEGL.so" "$tmp/chromium-xr-arm64.tar.xz"
+build=$PWD/build/build.sh
+(
+  cd "$tmp"
+  CHROMIUM_XR_DIR=. CHROMIUM_XR_STEPS=package "$build"
+)
+tar -tJf "$tmp/chromium-xr-arm64.tar.xz" chrome > /dev/null
