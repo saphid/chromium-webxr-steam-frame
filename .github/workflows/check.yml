@@ -1,0 +1,30 @@
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check shell and Python scripts
+        run: |
+          shellcheck --severity=warning .github/scripts/*.sh build/*.sh frame/*.sh frame/chromium-xr
+          python3 -m py_compile frame/*.py
+
+      - name: Package and launch a test build
+        run: .github/scripts/smoke-test.sh
