@@ -61,15 +61,15 @@ before you use it for anything other than VR sites.
 ## Check script changes
 
 Run the pull request checks from the repository root with Bash, ShellCheck,
-Python 3 and tar with xz support.
+Python 3, Node.js and tar with xz support.
 
 ```sh
 .github/scripts/check.sh
 ```
 
-The checks lint the shell scripts, compile the Python helper and run the
-launcher against a stub browser in a temporary directory. They exercise
-packaging without downloading Chromium or starting Steam.
+The checks lint the shell scripts, test the shortcut helper against a fake
+Steam library in Node.js and run the launcher against a stub browser.
+They exercise packaging without downloading Chromium or starting Steam.
 
 ## Build
 

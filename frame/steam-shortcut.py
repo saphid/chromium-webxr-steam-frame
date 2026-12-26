@@ -87,9 +87,14 @@ def evaluate(js):
     return res.get('result', {}).get('value')
 
 
-def shortcuts():
-    return evaluate('''(() => appStore.allApps.filter(a => a.app_type === 1073741824)
-                         .map(a => ({appid: a.appid, name: a.display_name})))()''')
+def matching_ids(name, saved):
+    ids = evaluate(f'''appStore.allApps
+        .filter(a => a.app_type === 1073741824 &&
+                     (a.appid === {json.dumps(saved)} || a.display_name === {json.dumps(name)}))
+        .map(a => a.appid)''')
+    if not isinstance(ids, list) or not all(type(appid) is int and appid > 0 for appid in ids):
+        sys.exit('Steam did not return a list of shortcut app ids')
+    return ids
 
 
 def read_id(path):
@@ -102,13 +107,11 @@ def read_id(path):
 
 def ensure(name, exe, start_dir, icon, id_file):
     saved = read_id(id_file)
-    apps = shortcuts()
+    found = matching_ids(name, saved)
     # Match the saved app id first, so renaming the shortcut in Steam
     # doesn't make a rerun add a second one.
-    found = ([a['appid'] for a in apps if a['appid'] == saved] or
-             [a['appid'] for a in apps if a['name'] == name])
     if found:
-        appid = found[0]
+        appid = saved if saved in found else found[0]
         evaluate(f'''(() => {{
           SteamClient.Apps.SetShortcutExe({appid}, {json.dumps(exe)});
           SteamClient.Apps.SetShortcutStartDir({appid}, {json.dumps(start_dir)});
@@ -132,10 +135,9 @@ def ensure(name, exe, start_dir, icon, id_file):
 
 def remove(name, id_file):
     saved = read_id(id_file)
-    apps = shortcuts()
     # The saved app id, plus any shortcut with the name (a lost id file, or one
     # added by hand).
-    found = [a['appid'] for a in apps if a['appid'] == saved or a['name'] == name]
+    found = matching_ids(name, saved)
     for appid in found:
         evaluate(f'SteamClient.Apps.RemoveShortcut({appid})')
         print(f'removed Steam shortcut {appid}')
