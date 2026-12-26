@@ -61,7 +61,7 @@ before you use it for anything other than VR sites.
 ## Check script changes
 
 Run the pull request checks from the repository root with Bash, ShellCheck,
-Python 3, Node.js and tar with xz support.
+Python 3, Node.js, `timeout` and tar with xz support.
 
 ```sh
 .github/scripts/check.sh
@@ -92,6 +92,10 @@ in [`patches/`](patches), cross-compiles for arm64 and packs the result into
   picks up where it left off.
 - To build on another disk, set `CHROMIUM_XR_DIR` and use that directory
   in place of `~/chromium-xr` in the commands above, including the log path.
+- On a shared machine, try `CHROMIUM_XR_JOBS=2 build/build.sh` to limit
+  both sync and compilation to two jobs at a time. By default, autoninja
+  chooses how many jobs to run. Sync never uses more than eight jobs.
+  Fewer jobs can ease memory pressure but may increase build time.
 - It stops itself if free disk space drops below 12 GB.
 
 ### Build on GitHub Actions

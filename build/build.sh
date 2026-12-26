@@ -12,6 +12,7 @@
 # $CHROMIUM_XR_DIR/chromium-xr-arm64.tar.xz. Re-running resumes: the
 # existing checkout and out/XR are reused, so a rebuild takes minutes.
 # Set CHROMIUM_VERSION to build a different Chromium release (see README).
+# Set CHROMIUM_XR_JOBS to limit parallel work during sync and compilation.
 #
 # For CI, where one job can't run for the whole build:
 #   CHROMIUM_XR_STEPS  steps to run, in order (default "prepare build package")
@@ -27,6 +28,15 @@ PATCHES=$(cd "$(dirname "$0")/../patches" && pwd)
 CHROMIUM_VERSION=${CHROMIUM_VERSION:-159.0.8154.112}
 REF=refs/tags/$CHROMIUM_VERSION
 STEPS=${CHROMIUM_XR_STEPS:-prepare build package}
+SYNC_JOBS=8
+if [[ -n ${CHROMIUM_XR_JOBS:-} ]]; then
+  if [[ ! $CHROMIUM_XR_JOBS =~ ^[1-9][0-9]*$ ]]; then
+    echo "CHROMIUM_XR_JOBS must be a positive integer" >&2
+    exit 2
+  fi
+  # A higher compile limit shouldn't increase sync concurrency.
+  if [[ $CHROMIUM_XR_JOBS == [1-7] ]]; then SYNC_JOBS=$CHROMIUM_XR_JOBS; fi
+fi
 
 mkdir -p "$W"
 # Absolute, so the paths below still work after the cd (e.g. CHROMIUM_XR_DIR=work).
@@ -80,7 +90,7 @@ G
   # refuses to run on the modified checkout, so re-runs must skip it.
   if [ "$(cat "$W/synced" 2>/dev/null)" != "$rev" ]; then
     stage "gclient sync"
-    gclient sync --nohooks --no-history -D --shallow --revision "src@$rev" -j 8
+    gclient sync --nohooks --no-history -D --shallow --revision "src@$rev" -j "$SYNC_JOBS"
     guard
     stage "runhooks"
     gclient runhooks
@@ -144,14 +154,14 @@ build() {
   ) &
   GUARD=$!
   trap 'kill $GUARD 2>/dev/null || true' EXIT
-  rc=0
+  local cmd=(autoninja -C out/XR)
+  if [[ -n ${CHROMIUM_XR_JOBS:-} ]]; then cmd+=(-j "$CHROMIUM_XR_JOBS"); fi
   if [ -n "${BUILD_TIMEOUT:-}" ]; then
     # SIGINT lets the build save its state, so the next run picks it up.
-    timeout -k 5m -s INT "$BUILD_TIMEOUT" \
-      autoninja -C out/XR chrome chrome_sandbox chrome_crashpad_handler || rc=$?
-  else
-    autoninja -C out/XR chrome chrome_sandbox chrome_crashpad_handler || rc=$?
+    cmd=(timeout -k 5m -s INT "$BUILD_TIMEOUT" "${cmd[@]}")
   fi
+  rc=0
+  "${cmd[@]}" chrome chrome_sandbox chrome_crashpad_handler || rc=$?
   kill $GUARD 2>/dev/null || true
   wait "$GUARD" 2>/dev/null || true
   trap - EXIT
