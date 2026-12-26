@@ -125,7 +125,23 @@ A
 build() {
   cd "$W/src"
   stage "build"
-  ( while sleep 600; do guard || { pkill -u "$(id -u)" -f "(siso|ninja).*out/XR"; exit 3; }; done ) &
+  (
+    # A foreground sleep would outlive the guard and hold the build log open.
+    trap '
+      if [[ -n "${timer:-}" ]]; then
+        kill "$timer" 2>/dev/null || true
+        wait "$timer" || true
+      fi
+      exit 0
+    ' TERM
+    while true; do
+      sleep 600 &
+      timer=$!
+      wait "$timer" || exit
+      unset timer
+      guard || { pkill -u "$(id -u)" -f "(siso|ninja).*out/XR"; exit 3; }
+    done
+  ) &
   GUARD=$!
   trap 'kill $GUARD 2>/dev/null || true' EXIT
   rc=0
@@ -137,6 +153,8 @@ build() {
     autoninja -C out/XR chrome chrome_sandbox chrome_crashpad_handler || rc=$?
   fi
   kill $GUARD 2>/dev/null || true
+  wait "$GUARD" 2>/dev/null || true
+  trap - EXIT
   [ "$rc" != 124 ] || stage "build stopped after ${BUILD_TIMEOUT}s, run again to continue"
   return "$rc"
 }

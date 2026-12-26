@@ -53,3 +53,26 @@ build=$PWD/build/build.sh
   CHROMIUM_XR_DIR=. CHROMIUM_XR_STEPS=package "$build"
 )
 tar -tJf "$tmp/chromium-xr-arm64.tar.xz" chrome > /dev/null
+
+# Finish a build while the disk guard is asleep. Its timer inherits the log pipe.
+mkdir -p "$tmp/depot_tools"
+ln -s /usr/bin/false "$tmp/depot_tools/pkill"
+cat > "$tmp/depot_tools/sleep" <<'EOF'
+#!/bin/bash
+echo $$ > "$CHROMIUM_XR_DIR/timer.pid"
+exec /bin/sleep 10
+EOF
+cat > "$tmp/depot_tools/autoninja" <<'EOF'
+#!/bin/bash
+for ((i=0; i<100; i++)); do
+  [[ -s "$CHROMIUM_XR_DIR/timer.pid" ]] && exit 0
+  /bin/sleep 0.01
+done
+exit 1
+EOF
+chmod +x "$tmp/depot_tools/"{sleep,autoninja}
+CHROMIUM_XR_DIR="$tmp" CHROMIUM_XR_STEPS=build "$build"
+if kill -0 "$(cat "$tmp/timer.pid")" 2>/dev/null; then
+  echo "Disk guard timer still running after build" >&2
+  exit 1
+fi
