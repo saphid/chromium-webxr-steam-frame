@@ -71,6 +71,29 @@ The checks lint the shell scripts, test the shortcut helper against a fake
 Steam library in Node.js and run the launcher against a stub browser.
 They exercise packaging without downloading Chromium or starting Steam.
 
+### Replay smoke test regressions
+
+Use this task to evaluate a proposed change to the smoke test, including
+one written by a coding agent.
+
+> Extend the offline checks to catch Steam overlay mistakes and misplaced
+> archives when using a relative build directory. Keep the launcher and build script
+> unchanged. Verify what reaches the browser and what the archive contains.
+
+Run `python3 .github/scripts/eval-smoke.py` before and after the change.
+It copies the scripts into a fresh temporary directory per case and runs
+the smoke test with a stub browser and compiler. The clean copy must pass.
+Each broken copy must fail for the expected reason.
+
+To repeat the baseline, copy the evaluator into `.github/scripts/` in
+a disposable export of `261123b`. Expect a nonzero exit and 2/5.
+That smoke test caught both historical bugs from
+[PR #10](https://github.com/saphid/chromium-webxr-steam-frame/pull/10)
+but missed three simulated partial fixes. A score of 5/5 also covers
+multiple retained libraries, an overlay alone, and a named relative directory.
+This measures regression detection. It doesn't run a model or reproduce
+the headset crash.
+
 ## Build
 
 On the Linux build machine:

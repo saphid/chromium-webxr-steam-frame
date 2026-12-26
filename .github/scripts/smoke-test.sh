@@ -16,7 +16,8 @@ for file in "${files[@]}"; do touch "$out/$file"; done
 cat > "$out/chrome" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$@"
-printf 'LD_PRELOAD=%s\n' "${LD_PRELOAD-}"
+preload=${LD_PRELOAD-}
+printf 'LD_PRELOAD=%s\n' "${preload// /:}"
 EOF
 chmod +x "$out/chrome"
 
@@ -36,23 +37,35 @@ for arg in "--user-data-dir=$HOME/.config/chromium-xr" "$url"; do
 done
 
 # Set LD_PRELOAD after Bash starts so its loader doesn't try to load the fake overlay.
-(
-  export LD_PRELOAD='/steam/32/gameoverlayrenderer.so libm.so.6:/steam/64/gameoverlayrenderer.so'
-  source frame/chromium-xr
-) > "$tmp/steam-args"
-grep -Fxq 'LD_PRELOAD=libm.so.6' "$tmp/steam-args" || {
-  echo "Expected the launcher to remove both Steam overlays and keep libm.so.6" >&2
-  exit 1
+check_preload() {
+  (
+    export LD_PRELOAD="$1"
+    set --
+    source frame/chromium-xr
+  ) > "$tmp/steam-args"
+  grep -Fxq "LD_PRELOAD=$2" "$tmp/steam-args" || {
+    echo "Expected the launcher to pass LD_PRELOAD=$2 for $1" >&2
+    exit 1
+  }
 }
+overlay32=/steam/32/gameoverlayrenderer.so
+overlay64=/steam/64/gameoverlayrenderer.so
+check_preload "$overlay32 libm.so.6:$overlay64" libm.so.6
+check_preload "libm.so.6:$overlay32 libc.so.6" libm.so.6:libc.so.6
+check_preload "$overlay64" ''
 
-# Repackage without optional GPU libraries, this time with a relative build directory.
+# Repackage without optional GPU libraries in two relative build directories.
 rm "$out/libEGL.so" "$tmp/chromium-xr-arm64.tar.xz"
 build=$PWD/build/build.sh
 (
   cd "$tmp"
-  CHROMIUM_XR_DIR=. CHROMIUM_XR_STEPS=package "$build"
+  mkdir 'build tree'
+  cp -R src 'build tree/'
+  for dir in . 'build tree'; do
+    CHROMIUM_XR_DIR="$dir" CHROMIUM_XR_STEPS=package "$build"
+    tar -tJf "$dir/chromium-xr-arm64.tar.xz" chrome > /dev/null
+  done
 )
-tar -tJf "$tmp/chromium-xr-arm64.tar.xz" chrome > /dev/null
 
 # Finish a build while the disk guard is asleep. Its timer inherits the log pipe.
 mkdir -p "$tmp/depot_tools"
