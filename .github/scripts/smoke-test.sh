@@ -21,10 +21,12 @@ printf 'LD_PRELOAD=%s\n' "${preload// /:}"
 EOF
 chmod +x "$out/chrome"
 
+touch -t 200001010000 "$out/chrome"
 CHROMIUM_XR_DIR="$tmp" CHROMIUM_XR_STEPS=package build/build.sh
 dest=$HOME/chromium-xr
 mkdir -p "$dest"
-tar -xJf "$tmp/chromium-xr-arm64.tar.xz" -C "$dest"
+package=$tmp/chromium-xr-arm64.tar.xz
+tar -xJf "$package" -C "$dest"
 for file in "${files[@]}" product_logo_256.png; do
   [[ -f "$dest/$file" ]] || { echo "Missing from package: $file" >&2; exit 1; }
 done
@@ -54,8 +56,27 @@ check_preload "$overlay32 libm.so.6:$overlay64" libm.so.6
 check_preload "libm.so.6:$overlay32 libc.so.6" libm.so.6:libc.so.6
 check_preload "$overlay64" ''
 
+# Repeating the package step should leave an identical archive untouched.
+touch -t 200101010000 "$package" "$tmp/packed"
+CHROMIUM_XR_DIR="$tmp" CHROMIUM_XR_STEPS=package build/build.sh
+if [[ "$package" -nt "$tmp/packed" ]]; then
+  echo "Rewrote an unchanged package" >&2
+  exit 1
+fi
+
+# A backdated change still needs to reach the archive.
+echo updated > "$out/locales/en-US.pak"
+touch -r "$out/chrome" "$out/locales/en-US.pak"
+CHROMIUM_XR_DIR="$tmp" CHROMIUM_XR_STEPS=package build/build.sh
+tar -xJOf "$package" locales/en-US.pak | cmp - "$out/locales/en-US.pak"
+
+# xz can emit all the right bytes before reporting a damaged stream.
+printf x >> "$package"
+CHROMIUM_XR_DIR="$tmp" CHROMIUM_XR_STEPS=package build/build.sh
+xz -t "$package"
+
 # Repackage without optional GPU libraries in two relative build directories.
-rm "$out/libEGL.so" "$tmp/chromium-xr-arm64.tar.xz"
+rm "$out/libEGL.so" "$package"
 build=$PWD/build/build.sh
 (
   cd "$tmp"

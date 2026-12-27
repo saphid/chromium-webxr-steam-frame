@@ -61,7 +61,7 @@ before you use it for anything other than VR sites.
 ## Check script changes
 
 Run the pull request checks from the repository root with Bash, ShellCheck,
-Python 3, Node.js, `timeout`, zstd and tar with xz support.
+Python 3, Node.js, `timeout`, `sha256sum`, zstd, xz and tar with xz support.
 
 ```sh
 .github/scripts/check.sh
@@ -113,6 +113,9 @@ in [`patches/`](patches), cross-compiles for arm64 and packs the result into
   `tail -F ~/chromium-xr/build.log` (everything).
 - If it stops (reboot, full disk, network), run the same command again. It
   picks up where it left off.
+- On a repeat build, the packaging step uses `xz` and `sha256sum` to compare
+  the existing archive's contents with the new tar stream. If they match,
+  it keeps the archive and logs `package unchanged`.
 - To build on another disk, set `CHROMIUM_XR_DIR` and use that directory
   in place of `~/chromium-xr` in the commands above, including the log path.
 - On a shared machine, try `CHROMIUM_XR_JOBS=2 build/build.sh` to limit

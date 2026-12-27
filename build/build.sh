@@ -172,15 +172,26 @@ build() {
 package() {
   cd "$W/src"
   stage "package"
-  cp chrome/app/theme/chromium/product_logo_256.png out/XR/product_logo_256.png
+  cp -p chrome/app/theme/chromium/product_logo_256.png out/XR/product_logo_256.png
   cd out/XR
   files=(chrome chrome_sandbox chrome_crashpad_handler *.pak *.bin icudtl.dat locales product_logo_256.png)
   # GPU libraries aren't produced by every config; pack the ones that exist.
   for f in libEGL.so libGLESv2.so libvk_swiftshader.so libvulkan.so.1 vk_swiftshader_icd.json; do
     [ -e "$f" ] && files+=("$f")
   done
-  tar -cJf "$W/chromium-xr-arm64.tar.xz" "${files[@]}"
-  stage "DONE $(ls -la "$W/chromium-xr-arm64.tar.xz")"
+  local archive=$W/chromium-xr-arm64.tar.xz previous current
+  local pack=(tar -cf - "${files[@]}")
+  # A relink rules out reuse. Otherwise compare the complete tar streams,
+  # including file modes and any additions or removals under locales/.
+  if [[ -f "$archive" && ! chrome -nt "$archive" ]] &&
+      previous=$(xz -dc --format=xz "$archive" 2>/dev/null | sha256sum) &&
+      current=$("${pack[@]}" | sha256sum) &&
+      [[ "$previous" == "$current" ]]; then
+    stage "package unchanged"
+  else
+    "${pack[@]}" | xz -c > "$archive"
+  fi
+  stage "DONE $(ls -la "$archive")"
 }
 
 for step in $STEPS; do
