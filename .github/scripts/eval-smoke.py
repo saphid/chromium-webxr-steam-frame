@@ -29,9 +29,9 @@ def run(file=None, old=None, new=None):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / 'patches').mkdir()
-        for name in (SMOKE, LAUNCHER, BUILD):
+        for name in (SMOKE, LAUNCHER, BUILD, '.github/scripts/ci.sh'):
             target = root / name
-            target.parent.mkdir(parents=True)
+            target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / name, target)
             if name == file:
                 source = target.read_text()

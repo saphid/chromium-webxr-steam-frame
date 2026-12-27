@@ -61,7 +61,7 @@ before you use it for anything other than VR sites.
 ## Check script changes
 
 Run the pull request checks from the repository root with Bash, ShellCheck,
-Python 3, Node.js, `timeout` and tar with xz support.
+Python 3, Node.js, `timeout`, zstd and tar with xz support.
 
 ```sh
 .github/scripts/check.sh

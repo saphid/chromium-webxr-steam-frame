@@ -41,7 +41,7 @@ runs:
       run: .github/scripts/ci.sh build "${{ inputs.first }}" "${{ inputs.last }}"
 
     - name: Pack build tree
-      if: steps.build.outputs.status == 'running'
+      if: steps.build.outputs.status == 'running' && steps.build.outputs.packed != 'true'
       shell: bash
       run: .github/scripts/ci.sh save
 

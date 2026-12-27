@@ -121,6 +121,27 @@ for now in "$deadline" "$((deadline + 1))"; do
   fi
 done
 
+# A restored tree that didn't get any compile time is already packed.
+mkdir "$tmp/checkpoint" "$tmp/restored"
+echo object > "$tmp/checkpoint/test.o"
+CHROMIUM_XR_DIR="$tmp/checkpoint" .github/scripts/ci.sh save
+archive=$RUNNER_TEMP/build-tree/build-tree.tar.zst
+cp "$archive" "$tmp/original.tar.zst"
+: > "$GITHUB_OUTPUT"
+NOW=$deadline CHROMIUM_XR_DIR="$tmp/restored" .github/scripts/ci.sh restore
+NOW=$deadline CHROMIUM_XR_DIR="$tmp/restored" .github/scripts/ci.sh build false false
+cmp "$tmp/checkpoint/test.o" "$tmp/restored/test.o"
+cmp "$tmp/original.tar.zst" "$archive"
+grep -Fxq 'status=running' "$GITHUB_OUTPUT"
+grep -Fxq 'packed=true' "$GITHUB_OUTPUT"
+
+# When compilation can run, free the download and pack the new work instead.
+NOW=$((deadline - 30)) CHROMIUM_XR_DIR="$tmp/restored" .github/scripts/ci.sh restore
+if [[ -e "$archive" ]]; then
+  echo "Expected the download to be removed before compilation" >&2
+  exit 1
+fi
+
 : > "$GITHUB_OUTPUT"
 rc=0
 NOW=$deadline .github/scripts/ci.sh build false true || rc=$?
