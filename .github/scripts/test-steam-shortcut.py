@@ -14,6 +14,24 @@ name = 'Chromium "XR"'
 updates = []
 removals = []
 created = {}
+runner = '''
+    const vm = require('vm');
+    const lines = require('readline').createInterface({input: process.stdin});
+    lines.on('line', async line => {
+        const timer = setTimeout(() => { throw new Error('Steam test timed out'); }, 5000);
+        const result = await vm.runInNewContext(JSON.parse(line), {}, {timeout: 5000});
+        clearTimeout(timer);
+        console.log(JSON.stringify(result));
+    });
+'''
+
+
+def run_js(script):
+    print(json.dumps(script), file=node.stdin, flush=True)
+    line = node.stdout.readline()
+    if not line:
+        raise RuntimeError('Node exited before returning a result')
+    return json.loads(line)
 
 
 def evaluate(js):
@@ -31,9 +49,9 @@ def evaluate(js):
             RemoveShortcut(id) { removals.push(id); }
         }};
         const value = (''' + js + ''');
-        console.log(JSON.stringify({value, updates, removals}));
+        ({value, updates, removals});
     '''
-    result = json.loads(subprocess.check_output(['node', '-e', script]))
+    result = run_js(script)
     if 'value' in result:
         assert result['value'] in ([3], [3, 4]), 'lookup returned unrelated shortcuts'
     updates.extend(result['updates'])
@@ -55,15 +73,16 @@ def evaluate_empty_library(js, add_result=5):
             SetShortcutStartDir(id, dir) { shortcuts[id].dir = dir; },
             SetShortcutIcon(id, icon) { shortcuts[id].icon = icon; }
         }};
-        Promise.resolve((''' + js + ''')).then(value =>
-            console.log(JSON.stringify({value, shortcuts})));
+        Promise.resolve((''' + js + ''')).then(value => ({value, shortcuts}));
     '''
-    result = json.loads(subprocess.check_output(['node', '-e', script]))
+    result = run_js(script)
     created.update(result['shortcuts'])
     return result['value']
 
 
-with tempfile.TemporaryDirectory() as tmp:
+with tempfile.TemporaryDirectory() as tmp, subprocess.Popen(
+    ['node', '-e', runner], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+) as node:
     path = Path(tmp) / 'steam-appid'
     shortcut.ensure(evaluate, name, '/test/launcher', '/test', '', path)
     assert updates == [3] and shortcut.read_id(path) == 3
@@ -116,3 +135,6 @@ with tempfile.TemporaryDirectory() as tmp:
     else:
         raise AssertionError('Expected a boolean shortcut ID to stop installation')
     assert shortcut.read_id(new_path) == 5
+
+if node.returncode:
+    raise subprocess.CalledProcessError(node.returncode, node.args)
