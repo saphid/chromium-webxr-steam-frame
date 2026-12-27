@@ -94,6 +94,23 @@ multiple retained libraries, an overlay alone, and a named relative directory.
 This measures regression detection. It doesn't run a model or reproduce
 the headset crash.
 
+### Replay build handoff regressions
+
+> Extend the offline checks for builds that run out of time after compilation
+> starts. Verify when the next job should continue, when the build should fail
+> and when it should produce a package. Leave the build scripts unchanged.
+
+Run `python3 .github/scripts/eval-smoke.py --ci`. The compiler stub returns
+124 to simulate a timeout, 1 for a compiler error and 0 for success. The
+smoke test checks the exit code, GitHub Actions outputs and package on disk.
+It doesn't wait for a real timeout or run a GitHub Actions job.
+
+To repeat the baseline, copy the evaluator into `.github/scripts/` in a
+disposable export of `67804ac`. Expect a nonzero exit and 1/4. That version
+catches the deadline bug fixed in `b9c80d8`. A score of 4/4 also catches
+three simulated mistakes after compilation starts. They stop the workflow
+on a resumable timeout, retry a compiler error or package a failed build.
+
 ## Build
 
 On the Linux build machine:

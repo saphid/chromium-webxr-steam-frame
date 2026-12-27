@@ -4,7 +4,7 @@ set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/test home"
-unset CHROMIUM_XR_HOME CHROMIUM_XR_JOBS
+unset CHROMIUM_XR_HOME CHROMIUM_XR_JOBS FAKE_NINJA_RC
 
 out=$tmp/src/out/XR
 theme=$tmp/src/chrome/app/theme/chromium
@@ -100,10 +100,11 @@ cat > "$tmp/depot_tools/autoninja" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$@" > "$CHROMIUM_XR_DIR/build.args"
 for ((i=0; i<100; i++)); do
-  [[ -s "$CHROMIUM_XR_DIR/timer.pid" ]] && exit 0
+  [[ -s "$CHROMIUM_XR_DIR/timer.pid" ]] && exit "${FAKE_NINJA_RC:-0}"
   /bin/sleep 0.01
 done
-exit 1
+echo "Disk guard timer did not start" >&2
+exit 125
 EOF
 chmod +x "$tmp/depot_tools/"{sleep,autoninja}
 CHROMIUM_XR_DIR="$tmp" CHROMIUM_XR_STEPS=build "$build"
@@ -171,9 +172,30 @@ if [[ $rc != 124 || -s "$GITHUB_OUTPUT" || -e "$tmp/build.args" ]]; then
   exit 1
 fi
 
-rm "$tmp/timer.pid"
-NOW=$((deadline - 30)) .github/scripts/ci.sh build false true
-if [[ $(<"$GITHUB_OUTPUT") != status=completed || ! -s "$tmp/build.args" ]]; then
-  echo "Expected compilation while time remains" >&2
-  exit 1
-fi
+# With time left, only a timeout on a nonfinal part should request a handoff.
+check_compile() {
+  local ninja_rc=$1 last=$2 expected_rc=$3 expected_output=$4 rc=0 output
+  rm -f "$tmp/timer.pid" "$tmp/build.args" "$package"
+  : > "$GITHUB_OUTPUT"
+  NOW=$((deadline - 30)) FAKE_NINJA_RC=$ninja_rc \
+    .github/scripts/ci.sh build false "$last" || rc=$?
+  if [[ ! -s "$tmp/build.args" || ! -s "$tmp/timer.pid" ]]; then
+    echo "Expected compilation while time remains" >&2
+    exit 1
+  fi
+  if [[ $expected_output == status=completed ]]; then
+    tar -tJf "$package" chrome > /dev/null
+  elif [[ -e "$package" ]]; then
+    echo "Unexpected package after autoninja exit $ninja_rc" >&2
+    exit 1
+  fi
+  output=$(<"$GITHUB_OUTPUT")
+  if [[ $rc != "$expected_rc" || $output != "$expected_output" ]]; then
+    echo "autoninja exit $ninja_rc, last=$last: expected $expected_rc '$expected_output', got $rc '$output'" >&2
+    exit 1
+  fi
+}
+check_compile 124 false 0 status=running
+check_compile 124 true 124 ''
+check_compile 1 false 1 ''
+check_compile 0 true 0 status=completed
