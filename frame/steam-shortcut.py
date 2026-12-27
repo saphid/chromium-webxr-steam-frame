@@ -120,12 +120,13 @@ def ensure(evaluate, name, exe, start_dir, icon, id_file):
     else:
         appid = evaluate(f'''(async () => {{
           const id = await SteamClient.Apps.AddShortcut({json.dumps(name)}, {json.dumps(exe)}, "", "");
+          if (!Number.isInteger(id) || id <= 0) return id;
           SteamClient.Apps.SetShortcutName(id, {json.dumps(name)});
           SteamClient.Apps.SetShortcutStartDir(id, {json.dumps(start_dir)});
           if ({json.dumps(icon)}) SteamClient.Apps.SetShortcutIcon(id, {json.dumps(icon)});
           return id;
         }})()''')
-        if not isinstance(appid, int) or appid <= 0:
+        if type(appid) is not int or appid <= 0:
             sys.exit(f'Steam did not return a shortcut app id: {appid!r}')
     os.makedirs(os.path.dirname(id_file), exist_ok=True)
     with open(id_file, 'w') as f:
