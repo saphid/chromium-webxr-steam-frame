@@ -105,3 +105,33 @@ if [[ $rc != 2 || -e "$tmp/build.args" ]]; then
   echo "Expected a zero job limit to be rejected before compilation" >&2
   exit 1
 fi
+
+# A slow restore can use up the whole 5 h 15 min compile window.
+export RUNNER_TEMP="$tmp" CHROMIUM_XR_DIR="$tmp" GITHUB_OUTPUT="$tmp/status"
+export PATH="$tmp/depot_tools:$PATH" JOB_START=0
+printf '%s\n' '#!/bin/bash' 'echo "$NOW"' > "$tmp/depot_tools/date"
+chmod +x "$tmp/depot_tools/date"
+deadline=$((5 * 3600 + 15 * 60))
+for now in "$deadline" "$((deadline + 1))"; do
+  : > "$GITHUB_OUTPUT"
+  NOW=$now .github/scripts/ci.sh build false false
+  if [[ $(<"$GITHUB_OUTPUT") != status=running || -e "$tmp/build.args" ]]; then
+    echo "Expected handoff without compilation at $now seconds" >&2
+    exit 1
+  fi
+done
+
+: > "$GITHUB_OUTPUT"
+rc=0
+NOW=$deadline .github/scripts/ci.sh build false true || rc=$?
+if [[ $rc != 124 || -s "$GITHUB_OUTPUT" || -e "$tmp/build.args" ]]; then
+  echo "Expected the last part to time out without compilation" >&2
+  exit 1
+fi
+
+rm "$tmp/timer.pid"
+NOW=$((deadline - 30)) .github/scripts/ci.sh build false true
+if [[ $(<"$GITHUB_OUTPUT") != status=completed || ! -s "$tmp/build.args" ]]; then
+  echo "Expected compilation while time remains" >&2
+  exit 1
+fi

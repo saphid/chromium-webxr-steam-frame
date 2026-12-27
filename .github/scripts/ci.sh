@@ -48,9 +48,15 @@ case $1 in
       # Not needed to compile, and a large share of the tree to pass on.
       find "$CHROMIUM_XR_DIR/src" -name .git -prune -exec rm -rf {} +
     fi
-    rc=0
-    CHROMIUM_XR_STEPS=build BUILD_TIMEOUT=$((JOB_START + DEADLINE - $(date +%s))) \
-      "$REPO/build/build.sh" || rc=$?
+    remaining=$((JOB_START + DEADLINE - $(date +%s)))
+    if (( remaining > 0 )); then
+      rc=0
+      CHROMIUM_XR_STEPS=build BUILD_TIMEOUT=$remaining "$REPO/build/build.sh" || rc=$?
+    else
+      # GNU timeout disables the limit at zero and rejects negative durations.
+      echo "Build deadline reached before compilation" >&2
+      rc=124
+    fi
     if [ "$rc" = 124 ] && [ "$last" != true ]; then
       echo "status=running" >> "$GITHUB_OUTPUT"
       exit 0
