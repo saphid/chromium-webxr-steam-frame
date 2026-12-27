@@ -35,9 +35,12 @@ case $1 in
     ;;
 
   restore)
-    tree=$(find "$CACHE_DIR" -name '*.tar.zst' | head -n 1)
+    tree=$(find "$CACHE_DIR" -type f -name '*.tar.zst' -print -quit)
     zstd -d -c "$tree" | tar -xf - -C "$CHROMIUM_XR_DIR"
-    rm -rf "$CACHE_DIR"
+    # Only an archive already at the upload path can be reused after a slow restore.
+    if [[ "$tree" != "$CACHE" ]] || (( $(date +%s) < JOB_START + DEADLINE )); then
+      rm -rf "$CACHE_DIR"
+    fi
     df -h "$CHROMIUM_XR_DIR"
     ;;
 
@@ -59,6 +62,9 @@ case $1 in
     fi
     if [ "$rc" = 124 ] && [ "$last" != true ]; then
       echo "status=running" >> "$GITHUB_OUTPUT"
+      if (( remaining <= 0 )) && [[ "$first" != true && -f "$CACHE" ]]; then
+        echo "packed=true" >> "$GITHUB_OUTPUT"
+      fi
       exit 0
     fi
     [ "$rc" = 0 ] || exit "$rc"
