@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 import tempfile
+from functools import partial
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -12,6 +13,7 @@ shortcut = importlib.import_module('steam-shortcut')
 name = 'Chromium "XR"'
 updates = []
 removals = []
+created = {}
 
 
 def evaluate(js):
@@ -37,6 +39,28 @@ def evaluate(js):
     updates.extend(result['updates'])
     removals.extend(result['removals'])
     return result.get('value')
+
+
+def evaluate_empty_library(js, add_result=5):
+    script = '''
+        const appStore = {allApps: []};
+        const shortcuts = {};
+        const SteamClient = {Apps: {
+            async AddShortcut(name, exe) {
+                const id = ''' + json.dumps(add_result) + ''';
+                if (id === 5) shortcuts[id] = {name, exe};
+                return id;
+            },
+            SetShortcutName(id, name) { shortcuts[id].name = name; },
+            SetShortcutStartDir(id, dir) { shortcuts[id].dir = dir; },
+            SetShortcutIcon(id, icon) { shortcuts[id].icon = icon; }
+        }};
+        Promise.resolve((''' + js + ''')).then(value =>
+            console.log(JSON.stringify({value, shortcuts})));
+    '''
+    result = json.loads(subprocess.check_output(['node', '-e', script]))
+    created.update(result['shortcuts'])
+    return result['value']
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -76,3 +100,19 @@ with tempfile.TemporaryDirectory() as tmp:
         assert shortcut.read_id(path) == 5
         discover.assert_called_once()
         connect.assert_called_once()
+
+    new_path = Path(tmp) / 'new-appid'
+    shortcut.ensure(evaluate_empty_library, name, '/test/launcher', '/test dir', '/icon.png', new_path)
+    assert created == {'5': {
+        'name': name, 'exe': '/test/launcher', 'dir': '/test dir', 'icon': '/icon.png',
+    }}
+    assert shortcut.read_id(new_path) == 5
+
+    invalid_id = partial(evaluate_empty_library, add_result=True)
+    try:
+        shortcut.ensure(invalid_id, name, '/test/launcher', '/test', '/icon.png', new_path)
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError('Expected a boolean shortcut ID to stop installation')
+    assert shortcut.read_id(new_path) == 5
